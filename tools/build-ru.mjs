@@ -1,4 +1,4 @@
-// Собирает data/ru.json: русские названия и эффекты движений.
+// Собирает data/ru.json (движения) и data/abilities_ru.json (способности): [русское название, эффект].
 // Типовые фразы переводят правила ниже, остальные — словарь tools/ru/phrases.txt.
 // node tools/build-ru.mjs           — собрать (ошибка, если что-то не переведено)
 // node tools/build-ru.mjs --missing — показать непереведённые фразы
@@ -86,8 +86,11 @@ function sentence(raw, joined) {
 }
 // Фраза после запятой или двоеточия продолжает предыдущую.
 const effect = (e) => split(e).reduce((r, s) => [...r, sentence(s, /[,:]$/.test(r.at(-1) || ""))], []).join(" ");
+const abil = {};
+for (const l of text("ru/abilities.txt")) { const [, en, ru, e] = /^(.+?)=(.+?)\|(.+)$/.exec(l); abil[en] = [ru, e]; }
+for (const n in JSON.parse(readFileSync(at("../data/abilities.json")))) if (!abil[n]) missing.set("ABILITY " + n, 1);
 const out = {};
 for (const [n, m] of Object.entries(moves)) out[n] = [names[n] ?? (missing.set("NAME " + n, 1), n), effect(m.e || "")];
 if (process.argv.includes("--missing")) console.log([...missing.keys()].join("\n"));
 else if (missing.size) { console.error(`Не переведено фраз: ${missing.size}. Запустите с --missing.`); process.exit(1); }
-else { writeFileSync(at("../data/ru.json"), JSON.stringify(out)); console.log("ok", Object.keys(out).length); }
+else { writeFileSync(at("../data/ru.json"), JSON.stringify(out)); writeFileSync(at("../data/abilities_ru.json"), JSON.stringify(abil)); console.log("ok", Object.keys(out).length); }

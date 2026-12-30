@@ -76,3 +76,12 @@ test("у каждого движения есть русское названи�
   }
   assert.equal(Object.keys(ru).length, Object.keys(moves).length);
 });
+test("у каждой способности есть русское название и перевод", () => {
+  const ru = load("abilities_ru"), en = load("abilities");
+  assert.deepEqual(Object.keys(ru).sort(), Object.keys(en).sort());
+  assert.equal(new Set(Object.values(ru).map((x) => x[0])).size, Object.keys(en).length);
+  for (const [n, [name, e]] of Object.entries(ru)) {
+    assert.match(name, /[а-яё]/i, n); assert.match(e, /[.)]$/, n);
+    assert.doesNotMatch(e, /§|\b(the|pokemon|user|damage)\b/i, n);
+  }
+});

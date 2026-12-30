@@ -1,6 +1,6 @@
 import * as R from "./rules.js";
 import { OBR, NS, LINK, LIMIT, inOBR, state, db, init, loadData, onChange, local, find, save, saveMany, remove, toBox, fromBox,
-  canEdit, canSee, post, markApplied, saveConfig, clearLog, speciesOf, sprite, moveOf, moveName } from "./store.js";
+  canEdit, canSee, post, markApplied, saveConfig, clearLog, speciesOf, sprite, moveOf, moveName, abilityName } from "./store.js";
 import { newTrainer, newPokemon, normalize, pack, refill, uid } from "./model.js";
 
 const $ = (q, el = document) => el.querySelector(q);
@@ -193,10 +193,10 @@ function infoTab(s, sp) {
   const ed = canEdit(s), dis = ed ? "" : "disabled", boxed = state.box.has(s.id);
   const trainers = [...state.sheets.values(), ...state.box.values()].filter((x) => x.k === "t" && (canSee(x) || boxed));
   const own = new Map([[s.o, s.on || "—"], [state.me.id, state.me.name], ...players.map((p) => [p.id, p.name])]);
-  const abil = s.k === "p" ? `<p class="small">${esc(db.abilities[s.ab] || "")}</p>` : "";
+  const abil = s.k === "p" ? `<p style="margin-bottom:0"><b>${esc(abilityName(s.ab))}</b></p><p class="small">${esc(db.abilities[s.ab] || "")}</p><p class="small ru">${esc(db.abilities_ru[s.ab]?.[1] || "")}</p>` : "";
   return `<div class="card"><div class="fields">
     ${s.k === "p" ? `<label>Вид<select data-act-change="species" ${dis}>${sp ? "" : `<option selected>${esc(s.sp)}</option>`}${opts(db.pokedex.map((p) => [p.n, p.n]), s.sp)}</select></label>
-      <label>Способность<select data-f="ab" ${dis}>${opts([...new Set([s.ab, ...(sp?.ab || [])])].map((a) => [a, a || "—"]), s.ab)}</select></label>
+      <label>Способность<select data-f="ab" ${dis}>${opts([...new Set([s.ab, ...(sp?.ab || [])])].map((a) => [a, abilityName(a)]), s.ab)}</select></label>
       <label>Тренер<select data-f="tr" ${dis}>${opts([["", "Без тренера"], ...trainers.map((t) => [t.id, t.n])], s.tr)}</select></label>
       ${field(s, "Предмет", "it", s.it)}${field(s, "Счастье (0–5)", "hap", s.hap, 'type="number" min="0" max="5"')}${field(s, "Верность (0–5)", "loy", s.loy, 'type="number" min="0" max="5"')}${field(s, "Очки тренировки", "tp", s.tp, 'type="number" min="0"')}`
     : `${field(s, "Концепт", "cn", s.cn)}${field(s, "Возраст", "ag", s.ag)}<label>Возрастная группа<select data-f="ge" ${dis}>${opts(R.AGES.map((a, i) => [i, a[0]]), s.ge)}</select></label>${field(s, "Деньги", "mo", s.mo, 'type="number" min="0"')}${field(s, "Значки", "bg", s.bg)}`}

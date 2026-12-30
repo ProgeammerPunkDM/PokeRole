@@ -144,7 +144,7 @@ export function clearLog() { state.log = []; state.applied.clear(); persistLog()
 const BASE = new URL("../data/", import.meta.url);
 export const db = {};
 export async function loadData() {
-  const names = ["pokedex", "moves", "abilities", "natures", "ru"];
+  const names = ["pokedex", "moves", "abilities", "natures", "ru", "abilities_ru"];
   const res = await Promise.all(names.map(async (n) => {
     const r = await fetch(new URL(n + ".json", BASE));
     if (!r.ok) throw new Error(`Не загрузились данные: ${n}.json (${r.status})`);
@@ -162,4 +162,5 @@ export function moveOf(m) {
   const n = m.trim(), d = db.moves[n], [ru, er] = db.ru[n] || [];
   return { n, ru, er, missing: !d, ...(d || { t: "Normal", c: "Support", e: "Нет в базе данных." }) };
 }
+export const abilityName = (a) => (db.abilities_ru[a] ? `${a} / ${db.abilities_ru[a][0]}` : a || "—");
 export const moveName = (m) => (m.ru ? `${m.n} / ${m.ru}` : m.n);
