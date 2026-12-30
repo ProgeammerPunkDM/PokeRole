@@ -24,8 +24,8 @@ moves = {}
 for m in load("Moves"):
     d = {"t": m["Type"], "c": m["Category"], "p": m["Power"], "d": m["Damage1"], "a1": m["Accuracy1"],
          "a2": m["Accuracy2"], "tg": m["Target"], "e": m["Effect"], "x": m.get("Attributes", {})}
-    moves[m["Name"]] = {k: v for k, v in d.items() if v not in ("", {}, None)}
-# Нет в датасете, взято из книги (с. 518)
+    moves[m["Name"].strip()] = {k: v for k, v in d.items() if v not in ("", {}, None)}
+# На случай, если движения нет в датасете (книга, с. 518)
 moves.setdefault("Strength", {"t": "Normal", "c": "Physical", "p": 3, "d": "Strength", "a1": "Strength", "a2": "Brawl",
                               "tg": "Foe", "e": "Single Target. Out of battle, double the Pokémon's lifting capacity."})
 dump("moves.json", moves)

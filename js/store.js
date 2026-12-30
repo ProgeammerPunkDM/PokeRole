@@ -132,6 +132,7 @@ export async function post(entry) {
   const e = { id: uid(), at: Date.now(), by: state.me.name, ...entry };
   if (inOBR) await OBR.broadcast.sendMessage(CHANNEL, e, { destination: e.secret ? "LOCAL" : "ALL" });
   receive(e);
+  return e.id;
 }
 export async function markApplied(id) {
   if (inOBR) await OBR.broadcast.sendMessage(CHANNEL, { applied: id }, { destination: "ALL" });
@@ -143,7 +144,7 @@ export function clearLog() { state.log = []; state.applied.clear(); persistLog()
 const BASE = new URL("../data/", import.meta.url);
 export const db = {};
 export async function loadData() {
-  const names = ["pokedex", "moves", "abilities", "natures"];
+  const names = ["pokedex", "moves", "abilities", "natures", "ru"];
   const res = await Promise.all(names.map(async (n) => {
     const r = await fetch(new URL(n + ".json", BASE));
     if (!r.ok) throw new Error(`Не загрузились данные: ${n}.json (${r.status})`);
@@ -155,4 +156,10 @@ export async function loadData() {
 export const speciesOf = (s) => (s.k === "p" ? db.species.get(s.sp) || null : null);
 const SPR = "https://raw.githubusercontent.com/Pokerole-Software-Development/Pokerole-Data/master/images/";
 export const sprite = (s, big) => s.img || (speciesOf(s) ? SPR + (big ? "HomeSprites/" : "BoxSprites/") + encodeURIComponent(speciesOf(s).img) : "");
-export const moveOf = (m) => (typeof m === "string" ? { n: m, missing: !db.moves[m], ...(db.moves[m] || { t: "Normal", c: "Support", e: "Нет в базе данных." }) } : m);
+/** Движение из базы (по английскому названию) или своё; ru и er — русские название и эффект. */
+export function moveOf(m) {
+  if (typeof m !== "string") return m;
+  const n = m.trim(), d = db.moves[n], [ru, er] = db.ru[n] || [];
+  return { n, ru, er, missing: !d, ...(d || { t: "Normal", c: "Support", e: "Нет в базе данных." }) };
+}
+export const moveName = (m) => (m.ru ? `${m.n} / ${m.ru}` : m.n);

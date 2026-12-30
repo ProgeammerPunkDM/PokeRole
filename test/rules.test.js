@@ -66,3 +66,13 @@ test("все движения из списков видов есть в баз�
   const miss = new Set(dex.flatMap((p) => p.mv.map((m) => m[1])).filter((n) => !moves[n]));
   assert.deepEqual([...miss], ["Any Move"]);
 });
+test("у каждого движения есть русское название и полный перевод эффекта", () => {
+  const ru = load("ru"), names = new Set();
+  for (const [n, m] of Object.entries(moves)) {
+    const [name, e] = ru[n] || [];
+    assert.match(name || "", /[а-яё]/i, n); assert.ok(!names.has(name), name); names.add(name);
+    assert.equal(!!m.e, !!e, n);
+    assert.doesNotMatch(e, /\b(the|user|target|dice|move|damage)\b/i, n);
+  }
+  assert.equal(Object.keys(ru).length, Object.keys(moves).length);
+});

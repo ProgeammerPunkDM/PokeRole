@@ -1,6 +1,6 @@
 import * as R from "./rules.js";
 import { OBR, NS, LINK, LIMIT, inOBR, state, db, init, loadData, onChange, local, find, save, saveMany, remove, toBox, fromBox,
-  canEdit, canSee, post, markApplied, saveConfig, clearLog, speciesOf, sprite, moveOf } from "./store.js";
+  canEdit, canSee, post, markApplied, saveConfig, clearLog, speciesOf, sprite, moveOf, moveName } from "./store.js";
 import { newTrainer, newPokemon, normalize, pack, refill, uid } from "./model.js";
 
 const $ = (q, el = document) => el.querySelector(q);
@@ -10,7 +10,10 @@ const TYPE_COLOR = { Normal: "#8a8a6a", Fire: "#d9651f", Water: "#4a78d8", Grass
 const CAT = { Physical: "Физическое", Special: "Специальное", Support: "Поддержка" };
 const typeTag = (t) => `<span class="type" style="background:${TYPE_COLOR[t] || "#777"}">${esc(t)}</span>`;
 
-const ui = { tab: "sheets", sheet: null, sub: "main", pick: [], mod: 0, need: 1, target: "", token: null, secret: false, fate: false, free: 4, crit: false, wide: false, chance: 1 };
+const ui = { tab: "sheets", sheet: null, sub: "main", pick: [], mod: 0, need: 1, target: "", token: null, secret: false, fate: false, free: 4, crit: false, wide: false, chance: 1, last: "" };
+// Чарники с открытым замком. По умолчанию атрибуты и навыки закрыты от случайных нажатий.
+const unlocked = new Set(local.get("/unlocked", []));
+const setLock = (id, open) => { open ? unlocked.add(id) : unlocked.delete(id); local.set("/unlocked", [...unlocked].slice(-200)); };
 let players = [];
 
 // ---------- Отрисовка ----------
@@ -28,6 +31,8 @@ function render() {
   const top = $("#view").scrollTop;
   $("#view").innerHTML = ui.tab === "sheets" ? (ui.sheet ? sheetView(find(ui.sheet)) : listView()) : { fight: fightView, dice: diceView, log: logView }[ui.tab]();
   $("#view").scrollTop = top;
+  const last = ui.last && ui.tab !== "log" && state.log.find((e) => e.id === ui.last);
+  $("#last").innerHTML = last ? entryView(last, true) : "";
 }
 document.addEventListener("focusout", () => setTimeout(() => pending && render(), 0));
 
@@ -68,6 +73,11 @@ function linkBar() {
 }
 
 function num(s, path, v, lo, hi, label) { return `<input type="number" data-f="${path}" value="${v}" min="${lo}" max="${hi}" aria-label="${esc(label)}" ${canEdit(s) ? "" : "disabled"}>`; }
+/** Точки характеристики и число. Нажатие на точку ставит значение, на последнюю закрашенную — убирает её. */
+function dots(s, path, v, lo, max, label) {
+  const dis = canEdit(s) && unlocked.has(s.id) ? "" : "disabled";
+  return `<span class="dots" role="group" aria-label="${esc(label)}: ${v}">${Array.from({ length: Math.max(max, v) }, (_, i) => `<button class="${i < v ? "on" : ""}" data-act="dots" data-f="${path}" data-v="${i + 1}" data-lo="${lo}" aria-label="${esc(label)} ${i + 1}" ${dis}></button>`).join("")}</span><b class="n">${v}</b>`;
+}
 function field(s, label, path, v, extra = "") { return `<label>${label}<input data-f="${path}" value="${esc(v)}" ${extra} ${canEdit(s) ? "" : "disabled"}></label>`; }
 const opts = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(cur) ? "selected" : ""}>${esc(l)}</option>`).join("");
 
@@ -82,10 +92,9 @@ function sheetView(s) {
   ${s.k === "p" && ed && trainerOf(s) && s.r > trainerOf(s).r ? '<p class="crit">Ранг выше, чем у тренера: покемон может не слушаться.</p>' : ""}
   <div class="card"><div class="vit">${vital(s, "hp", "Здоровье", s.hp, mh, hpBar(s))}${vital(s, "wl", "Воля", s.wl, mw, wlBar(s))}</div>
     <div class="row small" style="margin-top:8px"><span class="dim">Потратить волю:</span>
-    <button class="sm" data-act="will" data-v="pain" title="Игнорировать 1 штраф за боль до конца сцены (не больше 3)" ${ed && p && s.pi < 3 ? "" : "disabled"}>Терпеть боль</button>
+    <button class="sm" data-act="will" data-v="pain" title="Игнорировать 1 штраф за боль до конца боя (не больше 3)" ${ed && p && s.pi < 3 ? "" : "disabled"}>Терпеть боль${s.pi ? ` ×${s.pi}` : ""}</button>
     <button class="sm" data-act="will" data-v="chance" title="До конца раунда перебрасывать 1 неудачный куб в каждом броске действия" ${ed && !s.wu ? "" : "disabled"}>Рискнуть${s.wu === 1 ? " ✓" : ""}</button>
-    <button class="sm ${ui.fate ? "pri" : ""}" data-act="fate" aria-pressed="${ui.fate}" title="Следующий бросок получит 1 автоматический успех. Не для урона и кубов шанса, не вместе с «Рискнуть»" ${ed && s.wu !== 1 && s.wl > 0 ? "" : "disabled"}>Подтолкнуть судьбу</button>
-    ${s.pi ? `<button class="sm" data-act="endScene" ${dis}>Конец сцены</button>` : ""}</div></div>
+    <button class="sm ${ui.fate ? "pri" : ""}" data-act="fate" aria-pressed="${ui.fate}" title="Следующий бросок получит 1 автоматический успех. Не для урона и кубов шанса, не вместе с «Рискнуть»" ${ed && s.wu !== 1 && s.wl > 0 ? "" : "disabled"}>Подтолкнуть судьбу</button></div></div>
   ${s.hp === 0 ? '<p class="bad res">Без сознания</p>' : p ? `<p class="bad">Штраф за боль: −${p} успеха к броскам, кроме Живучести и Воли</p>`.replace("−1 успеха", "−1 успех") : ""}${cf ? `<p class="bad">Смятение: −${cf} к успехам действий, при провале 1 урон</p>` : ""}
   <div class="card"><h3>Состояния</h3><div class="chips">${Object.entries(R.STATUSES).map(([k, [ru, en, tip]]) => `<button class="chip ${s.c.includes(k) ? "on" : ""}" aria-pressed="${s.c.includes(k)}" title="${esc(en + ". " + tip)}" data-act="status" data-v="${k}" ${dis}>${ru}</button>`).join("")}</div>
     ${s.c.map((c) => `<p class="small" style="margin:6px 0 0"><b>${R.STATUSES[c][0]}.</b> ${R.STATUSES[c][2]}</p>`).join("")}
@@ -101,22 +110,28 @@ function vital(s, k, label, v, m, bar) {
 const pick = (id, label, title) => `<button class="pick ${ui.pick.includes(id) ? "on" : ""}" data-act="pick" data-v="${id}" title="${esc(title)}">${esc(label)}</button>`;
 
 function mainTab(s, sp) {
-  const attrs = Object.entries(R.ATTRS).map(([k, l], i) => (s.k === "t" && k === "spe" ? "" : `<div class="stat">${pick(k, l, R.ATTR_EN[k])}${num(s, "a." + k, s.a[k], 0, 20, l)}<span class="dim small" style="width:26px">${sp ? "/ " + sp.m[i] : "/ 5"}</span></div>`)).join("") + `<div class="stat">${pick("will", "Воля", "Will")}<b style="width:52px;text-align:center">${R.maxWill(s)}</b><span style="width:26px"></span></div>`;
-  const soc = Object.entries(R.SOCIAL).map(([k, l]) => `<div class="stat">${pick(k, l, R.ATTR_EN[k])}${num(s, "s." + k, s.s[k], 0, 20, l)}</div>`).join("");
+  const attrs = Object.entries(R.ATTRS).map(([k, l], i) => (s.k === "t" && k === "spe" ? "" : `<div class="stat">${pick(k, l, R.ATTR_EN[k])}${dots(s, "a." + k, s.a[k], 1, (sp ? sp.m[i] : 5) + (s.r === R.RANKS.length - 1 ? 2 : 0), l)}</div>`)).join("") + `<div class="stat">${pick("will", "Воля", "Will")}<b class="n">${R.maxWill(s)}</b></div>`;
+  const soc = Object.entries(R.SOCIAL).map(([k, l]) => `<div class="stat">${pick(k, l, R.ATTR_EN[k])}${dots(s, "s." + k, s.s[k], 1, 5, l)}</div>`).join("");
   const groups = Object.groupBy(R.SKILLS.filter((x) => x.k.includes(s.k)), (x) => x.g);
-  const skills = Object.entries(groups).map(([g, list]) => `<div class="card"><h3>${g}</h3>${list.map((x) => `<div class="stat">${pick(x.id, x.ru, x.en)}${num(s, "sk." + x.id, s.sk[x.id], 0, 10, x.ru)}</div>`).join("")}</div>`).join("");
-  const extra = s.x.map(([n, v], i) => `<div class="stat">${pick("x" + i, n || "—", n)}${num(s, `x.${i}.1`, v, 0, 10, n)}${canEdit(s) ? `<button class="sm ghost" data-act="delX" data-v="${i}" aria-label="Удалить навык">✕</button>` : ""}</div>`).join("");
+  const skills = Object.entries(groups).map(([g, list]) => `<div class="card"><h3>${g}</h3>${list.map((x) => `<div class="stat">${pick(x.id, x.ru, x.en)}${dots(s, "sk." + x.id, s.sk[x.id], 0, 5, x.ru)}</div>`).join("")}</div>`).join("");
+  const open = canEdit(s) && unlocked.has(s.id);
+  const extra = s.x.map(([n, v], i) => `<div class="stat">${pick("x" + i, n || "—", n)}${dots(s, `x.${i}.1`, v, 0, 5, n)}${open ? `<button class="sm ghost" data-act="delX" data-v="${i}" aria-label="Удалить навык">✕</button>` : ""}</div>`).join("");
   const quick = [["Инициатива", R.initiative(s), "init", "1d6 +"], ["Уклонение", R.evasionPool(s), "evade", ""]];
   if (s.k === "p") quick.push(["Столкновение (физ.)", R.clashPool(s, false), "clash", ""], ["Столкновение (спец.)", R.clashPool(s, true), "clashS", ""]);
   const dis = canEdit(s) ? "" : "disabled", pt = R.points(s, sp);
   const spent = ([a, b], l) => `<span class="${a > b ? "bad" : a < b ? "crit" : ""}">${l} ${a}/${b}</span>`;
   return `<div class="card"><div class="row">${quick.map(([l, v, a, pre]) => `<button data-act="${a}" ${dis}>${l}: <b>${pre} ${v}</b></button>`).join("")}</div>
     <div class="row small" style="margin-top:7px"><span>Защита <b>${R.defense(s)}</b></span><span>Спец. защита <b>${R.spDefense(s)}</b></span><span class="grow"></span>
-    <span>Действий: <b>${s.ac}</b></span><button class="sm" data-act="ac" data-v="1" ${dis}>+1</button><button class="sm" data-act="round" ${dis}>Новый раунд</button></div></div>
-  <div class="card row small"><span class="dim">Очки ранга${s.k === "t" ? " и возраста" : ""}:</span>${spent(pt.attrs, "атрибуты")}${spent(pt.social, "социальные")}${spent(pt.skills, "навыки")}<span class="${pt.over ? "bad" : ""}">предел навыка ${pt.limit}</span></div>
+    ${actionsBar(s)}</div></div>
+  <div class="card row small">${canEdit(s) ? `<button data-act="lock" aria-pressed="${!open}" title="${open ? "Закрыть атрибуты и навыки от случайных изменений" : "Разрешить менять атрибуты и навыки"}">${open ? "🔓 Можно менять" : "🔒 Закрыто"}</button>` : ""}<span class="dim">Очки ранга${s.k === "t" ? " и возраста" : ""}:</span>${spent(pt.attrs, "атрибуты")}${spent(pt.social, "социальные")}${spent(pt.skills, "навыки")}<span class="${pt.over ? "bad" : ""}">предел навыка ${pt.limit}</span></div>
   <div class="cols"><div class="card"><h3>Атрибуты</h3>${attrs}</div><div class="card"><h3>Социальные атрибуты</h3>${soc}</div>${skills}
-    <div class="card"><h3>Дополнительные навыки</h3>${extra}${canEdit(s) ? '<button class="sm" data-act="addX">+ Навык</button>' : ""}</div>
+    <div class="card"><h3>Дополнительные навыки</h3>${extra}${open ? '<button class="sm" data-act="addX">+ Навык</button>' : ""}</div>
     <div class="card"><h3>Временные изменения</h3>${Object.entries(R.STAGES).map(([k, l]) => `<div class="stat"><label>${l}</label>${num(s, "st." + k, s.st[k], -5, 5, l)}</div>`).join("")}<button class="sm" data-act="resetSt" ${dis}>Сбросить</button></div></div>`;
+}
+/** Счётчик действий: один и тот же на вкладках «Характеристики» и «Движения». */
+function actionsBar(s) {
+  const dis = canEdit(s) ? "" : "disabled", full = s.ac >= R.MAX_ACTIONS;
+  return `<span>Действий: <b>${s.ac}</b></span><button class="sm" data-act="ac" aria-label="Действий плюс 1" ${full ? "disabled" : dis}>+1</button><button class="sm" data-act="round" ${dis}>Новый раунд</button>`;
 }
 const trainerOf = (s) => (s.tr && find(s.tr)) || null;
 const isSkill = (id) => id[0] === "x" || R.SKILLS.some((x) => x.id === id);
@@ -141,14 +156,14 @@ function tray(s) {
 
 const visibleTargets = (s) => [...state.sheets.values()].filter((x) => canSee(x) && x.id !== s.id);
 function movesTab(s, sp) {
-  const ed = canEdit(s), dis = ed ? "" : "disabled", tgt = targetInfo(), need = Math.min(R.MAX_ACTIONS, s.ac + 1);
+  const ed = canEdit(s), dis = ed ? "" : "disabled", tgt = targetInfo();
   const row = (raw, i) => {
     const m = moveOf(raw), acc = R.accuracyPool(s, m), dmgOk = R.isDamaging(m);
     const dmg = dmgOk ? R.damagePool(s, sp?.t || [], m, tgt, { crit: ui.crit, mod: ui.mod }) : null;
     const pen = R.accuracyPenalty(s, m), set = R.setDamage(m), ch = chanceOf(m);
-    return `<div class="move"><div class="row"><b>${esc(m.n)}</b>${typeTag(m.t)}<span class="small dim">${CAT[m.c] || esc(m.c)}${dmgOk ? ` · сила ${esc(m.p ?? 0)}` : ""}</span><span class="grow"></span>
+    return `<div class="move"><div class="row"><b>${esc(moveName(m))}</b>${typeTag(m.t)}<span class="small dim">${CAT[m.c] || esc(m.c)}${dmgOk ? ` · сила ${esc(m.p ?? 0)}` : ""}</span><span class="grow"></span>
       ${ed && !isNaN(i) ? `<button class="sm ghost" data-act="delMove" data-v="${i}" aria-label="Удалить ${esc(m.n)}">✕</button>` : ""}</div>
-      <p class="small">${esc(m.e)}</p><p class="small dim">Точность: ${esc([m.a1, m.a2].filter(Boolean).join(" + ") || "—")}${pen ? `, −${pen} усп.` : ""}${acc.known ? "" : " (посчитайте вручную, добавьте через модификатор)"}${dmgOk ? ` · Урон: ${esc(m.d || "—")} + ${esc(m.p ?? 0)}${dmg.known ? "" : " (часть задайте модификатором)"}` : ""}</p>
+      <p class="small">${esc(m.e)}</p>${m.er ? `<p class="small ru">${esc(m.er)}</p>` : ""}<p class="small dim">Точность: ${esc([m.a1, m.a2].filter(Boolean).join(" + ") || "—")}${pen ? `, −${pen} усп.` : ""}${acc.known ? "" : " (посчитайте вручную, добавьте через модификатор)"}${dmgOk ? ` · Урон: ${esc(m.d || "—")} + ${esc(m.p ?? 0)}${dmg.known ? "" : " (часть задайте модификатором)"}` : ""}</p>
       <div class="row"><button data-act="acc" data-v="${esc(i)}" ${dis}>Точность ${Math.max(0, acc.dice + ui.mod)}d6</button>
       ${dmgOk ? `<button class="pri" data-act="dmg" data-v="${esc(i)}" ${dis}>Урон ${set ?? dmg.dice + "d6"}${effText(dmg.eff, tgt)}</button>` : ""}
       ${ch ? `<button data-act="chance" data-v="${i}" data-n="${ch}" ${dis}>Шанс ${ch}d6</button>` : ""}</div></div>`;
@@ -159,7 +174,8 @@ function movesTab(s, sp) {
     <label>Мод. кубов<input type="number" data-u="mod" value="${ui.mod}" min="-20" max="20"></label></div>
     <div class="row small" style="margin-top:7px"><label><input type="checkbox" data-u="crit" ${ui.crit ? "checked" : ""}> Крит (+${R.CRIT_DICE} к урону)</label>
     ${state.me.gm && inOBR ? `<label><input type="checkbox" data-u="secret" ${ui.secret ? "checked" : ""}> Тайно</label>` : ""}<span class="grow"></span>
-    <span>Действие ${s.ac + 1}: нужно успехов <b>${need}</b></span><button class="sm" data-act="round" ${dis}>Новый раунд</button></div></div>
+    ${actionsBar(s)}</div>
+    <p class="small dim" style="margin:6px 0 0">${s.ac >= R.MAX_ACTIONS ? "Действия в этом раунде кончились." : `Следующее действие: нужно успехов ${s.ac + 1}`}</p></div>
   <div class="card">${rows || '<p class="empty">Движений нет.</p>'}${s.k === "p" && s.mv.length > R.maxMoves(s) ? `<p class="bad small">Движений больше предела (Интуиция + 3 = ${R.maxMoves(s)}).</p>` : ""}</div>
   <details class="card" ${ui.man ? "open" : ""}><summary data-act="man">Манёвры</summary>${ui.man ? man.map((n) => row(n, n)).join("") : ""}</details>
   ${ed ? `<div class="row"><button class="pri" data-act="addMove">+ Движение</button><button data-act="customMove">+ Своё движение</button></div>` : ""}`;
@@ -217,14 +233,13 @@ function reactions(e) {
   const b = (act, l, d) => `<button data-act="${act}" data-id="${t.id}" data-v="${e.id}">${l} ${Math.max(0, d + ui.mod)}d6</button>`;
   return `<div class="row"><span class="small">${esc(t.n)}, нужно ${e.hit}:</span>${e.ev ? b("evade", "Уклониться", R.evasionPool(t)) : ""}${e.cl && t.k === "p" ? b("clash", "Столкнуться физ.", R.clashPool(t, false)) + b("clashS", "спец.", R.clashPool(t, true)) : ""}</div>`;
 }
-function logList(n) {
-  return state.log.slice(0, n).map((e) => {
+const logList = (n) => state.log.slice(0, n).map((e) => entryView(e)).join("");
+function entryView(e, close) {
     const t = e.dmg && state.sheets.get(e.tgt);
-    return `<div class="card"><div class="row small dim"><span>${esc(e.who || e.by)}${e.who && e.by !== e.who ? ` (${esc(e.by)})` : ""}</span><span class="grow"></span>${e.secret ? "тайно · " : ""}${new Date(e.at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })}</div>
+    return `<div class="card"><div class="row small dim"><span>${esc(e.who || e.by)}${e.who && e.by !== e.who ? ` (${esc(e.by)})` : ""}</span><span class="grow"></span>${e.secret ? "тайно · " : ""}${new Date(e.at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })}${close ? '<button class="sm ghost" data-act="closeLast" aria-label="Закрыть результат">✕</button>' : ""}</div>
     <b>${esc(e.title)}</b><div class="dice">${e.dice.map((d) => `<span class="d ${(e.chance ? d === 6 : d >= 4) ? "s" : ""}">${d}</span>`).join("")}</div>
     <div class="res ${e.tone}">${esc(e.res)}</div>${e.info ? `<div class="small dim">${esc(e.info)}</div>` : ""}
     ${reactions(e)}${t && canEdit(t) ? `<button data-act="apply" data-v="${e.id}" ${state.applied.has(e.id) ? "disabled" : ""}>${state.applied.has(e.id) ? "Урон нанесён" : `Нанести ${e.dmg} урона: ${esc(t.n)}`}</button>` : ""}</div>`;
-  }).join("");
 }
 const logView = () => `<div class="row" style="margin-bottom:8px"><span class="grow dim small">Последние 80 бросков, хранятся в этом браузере</span><button class="sm" data-act="clearLog">Очистить</button></div>${logList(80) || '<p class="empty">Бросков ещё не было.</p>'}`;
 
@@ -256,9 +271,15 @@ async function roll(s, title, dice, { need = 1, minus = 0, pain = true, action =
 // Броски скрытых чарников всегда тайные, чтобы не выдать их игрокам.
 const secret = (s) => (ui.secret && state.me.gm) || (s?.h ? true : false);
 
+/** Записывает бросок в журнал и показывает его внизу, не переключая вкладку. */
+const show = async (entry) => { ui.last = await post(entry); };
+
 // ---------- Действия ----------
 const cur = (el) => structuredClone(find(el?.dataset?.id || ui.sheet));
-async function edit(el, fn, id) { const s = id ? structuredClone(find(id)) : cur(el); if (!s || !canEdit(s)) return; fn(s); await save(s); }
+async function edit(el, fn, id) { const s = id ? structuredClone(find(id)) : cur(el); if (!s || !canEdit(s)) return; fn(s); calmPain(s); await save(s); }
+
+// «Терпеть боль» в бою действует до его конца, вне боя — пока HP не поднимется выше половины.
+function calmPain(s) { if (s.pi && s.init === null && !R.pain({ ...s, pi: 0 }, hpMax(s))) s.pi = 0; }
 
 const acts = {
   tab: (el) => { ui.tab = el.dataset.v; },
@@ -276,13 +297,21 @@ const acts = {
     if (!sel?.length) throw new Error("Сначала выделите токен на карте.");
     await linkTokens(sel, ui.sheet);
   },
-  async newT() { const s = newTrainer(state.me); await save(s); ui.sheet = s.id; ui.sub = "main"; },
+  async newT() { const s = newTrainer(state.me); await save(s); setLock(s.id, true); ui.sheet = s.id; ui.sub = "main"; },
   newP: () => speciesDialog(),
   vit: (el) => edit(el, (s) => { const k = el.dataset.k, m = k === "hp" ? hpMax(s) : R.maxWill(s); s[k] = Math.min(m, Math.max(0, s[k] + Number(el.dataset.v))); }),
   status: (el) => edit(null, (s) => { const v = el.dataset.v; if (v === "burn3" || v === "toxic") s.dt = 0; s.c = s.c.includes(v) ? s.c.filter((x) => x !== v) : [...s.c, v]; }),
   refill: () => edit(null, (s) => { refill(s, speciesOf(s)); s.c = []; s.pi = 0; s.dt = 0; }),
   resetSt: () => edit(null, (s) => { for (const k in s.st) s.st[k] = 0; }),
-  ac: () => edit(null, (s) => { s.ac++; }),
+  ac: () => edit(null, (s) => { s.ac = Math.min(R.MAX_ACTIONS, s.ac + 1); }),
+  lock: () => setLock(ui.sheet, !unlocked.has(ui.sheet)),
+  closeLast: () => { ui.last = ""; },
+  dots: (el) => edit(null, (s) => {
+    if (!unlocked.has(s.id)) return;
+    const mh = hpMax(s), mw = R.maxWill(s), keys = el.dataset.f.split("."), last = keys.pop(), o = keys.reduce((x, k) => x[k], s), v = Number(el.dataset.v);
+    o[last] = Math.max(Number(el.dataset.lo), o[last] === v ? v - 1 : v);
+    keepVitals(s, mh, mw);
+  }),
   round: () => edit(null, newRound),
   hide: () => edit(null, (s) => { s.h = s.h ? 0 : 1; }),
   addX: async () => { const n = await ask("Название навыка"); if (n) await edit(null, (s) => s.x.push([n, 1])); },
@@ -291,16 +320,15 @@ const acts = {
   clearPick: () => { ui.pick = []; },
   async rollPick() {
     const s = cur(), t = ui.pick.map((i) => traitValue(s, i)).filter(Boolean);
-    await post((await roll(s, t.map((x) => x[0]).join(" + "), pickDice(s), { need: ui.need, pain: !ui.pick.some((x) => x === "vit" || x === "will"), info: ui.mod ? `мод. ${sign(ui.mod)}` : "" })).entry);
-    ui.tab = "log";
+    await show((await roll(s, t.map((x) => x[0]).join(" + "), pickDice(s), { need: ui.need, pain: !ui.pick.some((x) => x === "vit" || x === "will"), info: ui.mod ? `мод. ${sign(ui.mod)}` : "" })).entry);
   },
-  async rollFree() { await post({ ...(await roll(null, "Свободный бросок", ui.free + ui.mod, { need: ui.need })).entry, secret: ui.secret && state.me.gm }); },
+  async rollFree() { await show({ ...(await roll(null, "Свободный бросок", ui.free + ui.mod, { need: ui.need })).entry, secret: ui.secret && state.me.gm }); },
   rollChance: () => rollChance(null, "Кубы шанса", ui.chance),
-  chance: (el) => { const s = cur(); return rollChance(s, `${moveAt(s, el.dataset.v).n}: шанс`, Number(el.dataset.n), true); },
+  chance: (el) => { const s = cur(); return rollChance(s, `${moveName(moveAt(s, el.dataset.v))}: шанс`, Number(el.dataset.n)); },
   async init(el) {
     const s = cur(el), d = R.rollDice(1), v = d[0] + R.initiative(s);
-    await edit(el, (x) => { x.init = v; newRound(x); });
-    await post({ who: s.n, title: "Инициатива", dice: d, res: `Итого: ${v}`, info: `1d6 + ${R.initiative(s)}`, secret: secret(s) });
+    await edit(el, (x) => { if (x.init === null) x.pi = 0; x.init = v; newRound(x); });
+    await show({ who: s.n, title: "Инициатива", dice: d, res: `Итого: ${v}`, info: `1d6 + ${R.initiative(s)}`, secret: secret(s) });
   },
   leave: (el) => edit(el, (s) => { s.init = null; }),
   evade: (el) => react(el, "Уклонение", "ev", (s) => R.evasionPool(s)),
@@ -309,21 +337,19 @@ const acts = {
   man: () => { ui.man = !ui.man; },
   fate: () => { ui.fate = !ui.fate; },
   will: (el) => edit(null, (s) => { if (s.wl < 1) throw new Error("Очков воли не осталось."); s.wl--; if (el.dataset.v === "pain") s.pi++; else s.wu = 1; }),
-  endScene: () => edit(null, (s) => { s.pi = 0; }),
   async dot(el) {
     const s = cur(el), d = R.statusDamage(s);
     await edit(el, (x) => { x.hp = Math.max(0, x.hp - d); x.dt++; });
-    await post({ who: s.n, title: "Урон от состояний", dice: [], res: `${d} урона`, info: s.c.map((c) => R.STATUSES[c][0]).join(", "), tone: "bad", secret: secret(s) });
+    await show({ who: s.n, title: "Урон от состояний", dice: [], res: `${d} урона`, info: s.c.map((c) => R.STATUSES[c][0]).join(", "), tone: "bad", secret: secret(s) });
   },
   async acc(el) {
     const s = cur(), m = moveAt(s, el.dataset.v), a = R.accuracyPool(s, m), tgt = targetInfo();
     if (s.ac >= R.MAX_ACTIONS) throw new Error("В этом раунде уже потрачены все 5 действий. Начните новый раунд.");
-    const r = await roll(s, `${m.n}: точность`, a.dice + ui.mod, { need: s.ac + 1, minus: R.accuracyPenalty(s, m), crit: R.isDamaging(m) ? R.critNeed(m) : null, pain: !/Will|Vitality/.test(a.label), info: [a.label, tgt && `цель: ${tgt.n}`].filter(Boolean).join(" · ") });
+    const r = await roll(s, `${moveName(m)}: точность`, a.dice + ui.mod, { need: s.ac + 1, minus: R.accuracyPenalty(s, m), crit: R.isDamaging(m) ? R.critNeed(m) : null, pain: !/Will|Vitality/.test(a.label), info: [a.label, tgt && `цель: ${tgt.n}`].filter(Boolean).join(" · ") });
     ui.crit = r.isCrit;
     await edit(null, (x) => { x.ac++; }, s.id);
     const hid = tgt && state.sheets.get(tgt.id)?.h;
-    await post({ ...r.entry, tgt: tgt?.id || "", hit: tgt && r.ok ? r.net : 0, ev: R.canEvade(m), cl: R.canClash(m), secret: r.entry.secret || !!hid });
-    ui.tab = "log";
+    await show({ ...r.entry, tgt: tgt?.id || "", hit: tgt && r.ok ? r.net : 0, ev: R.canEvade(m), cl: R.canClash(m), secret: r.entry.secret || !!hid });
   },
   async dmg(el) {
     const s = cur(), m = moveAt(s, el.dataset.v), tgt = targetInfo(), set = R.setDamage(m);
@@ -334,14 +360,14 @@ const acts = {
     if (set !== null) {
       const immune = p.eff === null && !/Typeless/.test(m.e);
       total = immune ? 0 : set; info = ["фиксированный урон", immune && effNote];
-      entry = { who: s.n, title: `${m.n}: урон`, dice: [], secret: secret(s) };
+      entry = { who: s.n, title: `${moveName(m)}: урон`, dice: [], secret: secret(s) };
     } else {
-      const r = await roll(s, `${m.n}: урон`, p.dice, { need: 0, action: false });
+      const r = await roll(s, `${moveName(m)}: урон`, p.dice, { need: 0, action: false });
       total = R.finalDamage(r.net, tgt ? p.eff : 0); entry = r.entry;
       info = [p.parts.map(([l, v]) => `${l} ${v}`).join(", "), r.entry.info, effNote, m.x?.Recoil && total && `отдача: бросьте ${total}d6 урона по себе`];
     }
-    await post({ ...entry, info: info.filter(Boolean).join(" · "), res: tgt ? `Урон по «${tgt.n}»: ${total}` : `Урон: ${total} (без защиты и типа цели)`, tone: ui.crit ? "crit" : "", tgt: tgt?.id || "", dmg: tgt ? total : 0, secret: entry.secret || !!hid });
-    ui.crit = false; ui.tab = "log";
+    await show({ ...entry, info: info.filter(Boolean).join(" · "), res: tgt ? `Урон по «${tgt.n}»: ${total}` : `Урон: ${total} (без защиты и типа цели)`, tone: ui.crit ? "crit" : "", tgt: tgt?.id || "", dmg: tgt ? total : 0, secret: entry.secret || !!hid });
+    ui.crit = false;
   },
   async apply(el) {
     const e = state.log.find((x) => x.id === el.dataset.v), t = e && state.sheets.get(e.tgt);
@@ -371,13 +397,11 @@ async function react(el, title, flag, pool) {
   const notes = [atk ? `против: ${atk.who}, ${atk.title}` : "сравните с точностью атаки", s[flag] && "уже было в этом раунде", flag === "cl" && "при успехе оба получают 1 урон с учётом типов"];
   const r = await roll(s, title, pool(s) + ui.mod, { need: atk?.hit || 0, info: notes.filter(Boolean).join(" · ") });
   await edit(null, (x) => { x[flag] = 1; x.ac++; }, s.id);
-  await post({ ...r.entry, tone: atk ? r.entry.tone : "" });
-  ui.tab = "log";
+  await show({ ...r.entry, tone: atk ? r.entry.tone : "" });
 }
-async function rollChance(s, title, n, go) {
+async function rollChance(s, title, n) {
   const d = R.rollDice(n), ok = R.chanceHit(d);
-  await post({ who: s?.n || "", title: `${title} (${d.length}d6)`, dice: d, chance: 1, res: ok ? "Эффект сработал" : "Не сработал", tone: ok ? "ok" : "bad", secret: secret(s) });
-  if (go) ui.tab = "log";
+  await show({ who: s?.n || "", title: `${title} (${d.length}d6)`, dice: d, chance: 1, res: ok ? "Эффект сработал" : "Не сработал", tone: ok ? "ok" : "bad", secret: secret(s) });
 }
 async function linkTokens(tokenIds, sheet) {
   await OBR.scene.items.updateItems(tokenIds, (items) => items.forEach((i) => { i.metadata[LINK] = sheet; }));
@@ -392,9 +416,10 @@ async function ask(label) {
   return v === "ok" ? $("#askv").value.trim() : "";
 }
 async function confirmDlg(text) { dlg.returnValue = ""; return (await openDlg(`<form method="dialog"><p>${esc(text)}</p><div class="row"><button class="pri" value="ok">Удалить</button><button value="">Отмена</button></div></form>`)) === "ok"; }
-function searchDlg(title, controls, results) {
-  openDlg(`<div class="row"><h2 class="grow">${title}</h2><button data-close>Закрыть</button></div><div class="row" style="margin-top:8px"><input id="q" class="grow" type="search" placeholder="Поиск по названию (англ.)" aria-label="Поиск">${controls}</div><div id="results"></div>`);
-  const draw = () => { $("#results").innerHTML = results($("#q").value.trim().toLowerCase()) || '<p class="empty">Ничего не найдено.</p>'; };
+const low = (x) => x.trim().toLowerCase().replaceAll("ё", "е");
+function searchDlg(title, controls, results, hint = "Поиск по названию") {
+  openDlg(`<div class="row"><h2 class="grow">${title}</h2><button data-close>Закрыть</button></div><div class="row" style="margin-top:8px"><input id="q" class="grow" type="search" placeholder="${hint}" aria-label="Поиск">${controls}</div><div id="results"></div>`);
+  const draw = () => { $("#results").innerHTML = results(low($("#q").value)) || '<p class="empty">Ничего не найдено.</p>'; };
   dlg.oninput = draw; draw(); $("#q").focus();
 }
 function speciesDialog() {
@@ -402,16 +427,16 @@ function speciesDialog() {
     const t = $("#ft").value;
     return db.pokedex.filter((p) => p.n.toLowerCase().includes(q) && (!t || p.t.includes(t))).slice(0, 60)
       .map((p) => `<button data-pick="${esc(p.n)}"><img src="${esc(sprite({ k: "p", sp: p.n }))}" alt="" loading="lazy"><span class="grow">${esc(p.n)}</span>${p.t.map(typeTag).join("")}</button>`).join("");
-  });
-  dlg.onpick = async (name) => { const tr = [...state.sheets.values()].filter((x) => x.k === "t" && x.o === state.me.id), own = tr.length === 1 ? tr[0] : null, s = newPokemon(db.species.get(name), state.me, own?.r); if (own) s.tr = own.id; await save(s); dlg.close(); ui.sheet = s.id; ui.sub = "main"; ui.pick = []; };
+  }, "Поиск по названию (англ.)");
+  dlg.onpick = async (name) => { const tr = [...state.sheets.values()].filter((x) => x.k === "t" && x.o === state.me.id), own = tr.length === 1 ? tr[0] : null, s = newPokemon(db.species.get(name), state.me, own?.r); if (own) s.tr = own.id; await save(s); setLock(s.id, true); dlg.close(); ui.sheet = s.id; ui.sub = "main"; ui.pick = []; };
 }
 function moveDialog() {
   const s = find(ui.sheet), sp = speciesOf(s);
   searchDlg("Добавить движение", sp ? `<label class="small"><input type="checkbox" id="own" checked> Только доступные виду</label>` : "", (q) => {
     const have = new Set(find(ui.sheet).mv.map((m) => m.n || m));
     const src = $("#own")?.checked ? sp.mv : Object.keys(db.moves).map((n) => [null, n]);
-    return src.filter(([, n]) => n.toLowerCase().includes(q)).slice(0, 80).map(([r, n]) => { const m = moveOf(n);
-      return `<button data-pick="${esc(n)}" ${have.has(n) ? "disabled" : ""}><span class="grow">${esc(n)}<br><span class="small dim">${esc(m.e)}</span></span>${typeTag(m.t)}<span class="small dim">${r === null ? "" : R.RANKS[r] + (r > s.r ? " (выше ранга)" : "")}</span></button>`; }).join("");
+    return src.filter(([, n]) => low(moveName(moveOf(n))).includes(q)).slice(0, 80).map(([r, n]) => { const m = moveOf(n);
+      return `<button data-pick="${esc(n)}" ${have.has(n) ? "disabled" : ""}><span class="grow">${esc(moveName(m))}<br><span class="small dim">${esc(m.e)}</span><br><span class="small ru">${esc(m.er || "")}</span></span>${typeTag(m.t)}<span class="small dim">${r === null ? "" : R.RANKS[r] + (r > s.r ? " (выше ранга)" : "")}</span></button>`; }).join("");
   });
   dlg.onpick = async (name) => { await edit(null, (x) => x.mv.push(name)); dlg.oninput(); };
 }
@@ -470,7 +495,7 @@ document.addEventListener("change", (e) => {
     const mh = hpMax(s), mw = R.maxWill(s), keys = path.split("."), last = keys.pop();
     keys.reduce((o, k) => o[k], s)[last] = v;
     if (path === "o") s.on = players.find((p) => p.id === v)?.name || (v === state.me.id ? state.me.name : s.on);
-    keepVitals(s, mh, mw);
+    keepVitals(s, mh, mw); calmPain(s);
     await save(s);
   });
 });
