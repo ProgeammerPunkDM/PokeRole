@@ -1,0 +1,17 @@
+{
+  "name": "Pokérole 3.0",
+  "version": "1.2.0",
+  "manifest_version": 1,
+  "author": "ProgeammerPunkDM",
+  "homepage_url": "https://github.com/ProgeammerPunkDM/PokeRole",
+  "description": "Чарники тренеров и покемонов, движения, броски, здоровье и воля для Pokérole 3.0",
+  "icon": "https://progeammerpunkdm.github.io/PokeRole/icon.svg",
+  "background_url": "https://progeammerpunkdm.github.io/PokeRole/background.html",
+  "action": {
+    "title": "Pokérole",
+    "icon": "https://progeammerpunkdm.github.io/PokeRole/icon.svg",
+    "popover": "https://progeammerpunkdm.github.io/PokeRole/index.html",
+    "width": 480,
+    "height": 720
+  }
+}
