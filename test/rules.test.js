@@ -85,3 +85,12 @@ test("у каждой способности есть русское назва�
     assert.doesNotMatch(e, /§|\b(the|pokemon|user|damage)\b/i, n);
   }
 });
+test("новый покемон любой формы получает её базу и предел", () => {
+  for (const p of dex) {
+    const s = newPokemon(p, { id: "u", name: "U" }, 1);
+    Object.keys(R.ATTRS).forEach((k, i) => {
+      assert.equal(s.a[k], p.a[i], p.n); assert.equal(R.attrLimit(p, k, 1), p.m[i]); assert.equal(R.attrLimit(p, k, 7), p.m[i] + 2);
+    });
+    assert.equal(R.points(s, p).attrs[0], 0, p.n); assert.equal(s.hp, p.hp + p.a[2]);
+  }
+});

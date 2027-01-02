@@ -74,9 +74,9 @@ function linkBar() {
 
 function num(s, path, v, lo, hi, label) { return `<input type="number" data-f="${path}" value="${v}" min="${lo}" max="${hi}" aria-label="${esc(label)}" ${canEdit(s) ? "" : "disabled"}>`; }
 /** Точки характеристики и число. Нажатие на точку ставит значение, на последнюю закрашенную — убирает её. */
-function dots(s, path, v, lo, max, label) {
+function dots(s, path, v, lo, max, label, base = 0) {
   const dis = canEdit(s) && unlocked.has(s.id) ? "" : "disabled";
-  return `<span class="dots" role="group" aria-label="${esc(label)}: ${v}">${Array.from({ length: Math.max(max, v) }, (_, i) => `<button class="${i < v ? "on" : ""}" data-act="dots" data-f="${path}" data-v="${i + 1}" data-lo="${lo}" aria-label="${esc(label)} ${i + 1}" ${dis}></button>`).join("")}</span><b class="n">${v}</b>`;
+  return `<span class="dots" role="group" aria-label="${esc(label)}: ${v}">${Array.from({ length: Math.max(max, v) }, (_, i) => `<button class="${i < v ? "on" : ""}${i < base ? " base" : ""}" data-act="dots" data-f="${path}" data-v="${i + 1}" data-lo="${lo}" aria-label="${esc(label)} ${i + 1}" ${dis}></button>`).join("")}</span><b class="n">${v}</b>`;
 }
 function field(s, label, path, v, extra = "") { return `<label>${label}<input data-f="${path}" value="${esc(v)}" ${extra} ${canEdit(s) ? "" : "disabled"}></label>`; }
 const opts = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(cur) ? "selected" : ""}>${esc(l)}</option>`).join("");
@@ -110,7 +110,7 @@ function vital(s, k, label, v, m, bar) {
 const pick = (id, label, title) => `<button class="pick ${ui.pick.includes(id) ? "on" : ""}" data-act="pick" data-v="${id}" title="${esc(title)}">${esc(label)}</button>`;
 
 function mainTab(s, sp) {
-  const attrs = Object.entries(R.ATTRS).map(([k, l], i) => (s.k === "t" && k === "spe" ? "" : `<div class="stat">${pick(k, l, R.ATTR_EN[k])}${dots(s, "a." + k, s.a[k], 1, (sp ? sp.m[i] : 5) + (s.r === R.RANKS.length - 1 ? 2 : 0), l)}</div>`)).join("") + `<div class="stat">${pick("will", "Воля", "Will")}<b class="n">${R.maxWill(s)}</b></div>`;
+  const attrs = Object.entries(R.ATTRS).map(([k, l]) => (s.k === "t" && k === "spe" ? "" : `<div class="stat">${pick(k, l, R.ATTR_EN[k])}${dots(s, "a." + k, s.a[k], R.attrBase(sp, k), R.attrLimit(sp, k, s.r), l, sp ? R.attrBase(sp, k) : 0)}</div>`)).join("") + `<div class="stat">${pick("will", "Воля", "Will")}<b class="n">${R.maxWill(s)}</b></div>`;
   const soc = Object.entries(R.SOCIAL).map(([k, l]) => `<div class="stat">${pick(k, l, R.ATTR_EN[k])}${dots(s, "s." + k, s.s[k], 1, 5, l)}</div>`).join("");
   const groups = Object.groupBy(R.SKILLS.filter((x) => x.k.includes(s.k)), (x) => x.g);
   const skills = Object.entries(groups).map(([g, list]) => `<div class="card"><h3>${g}</h3>${list.map((x) => `<div class="stat">${pick(x.id, x.ru, x.en)}${dots(s, "sk." + x.id, s.sk[x.id], 0, 5, x.ru)}</div>`).join("")}</div>`).join("");
@@ -124,7 +124,7 @@ function mainTab(s, sp) {
     <div class="row small" style="margin-top:7px"><span>Защита <b>${R.defense(s)}</b></span><span>Спец. защита <b>${R.spDefense(s)}</b></span><span class="grow"></span>
     ${actionsBar(s)}</div></div>
   <div class="card row small">${canEdit(s) ? `<button data-act="lock" aria-pressed="${!open}" title="${open ? "Закрыть атрибуты и навыки от случайных изменений" : "Разрешить менять атрибуты и навыки"}">${open ? "🔓 Можно менять" : "🔒 Закрыто"}</button>` : ""}<span class="dim">Очки ранга${s.k === "t" ? " и возраста" : ""}:</span>${spent(pt.attrs, "атрибуты")}${spent(pt.social, "социальные")}${spent(pt.skills, "навыки")}<span class="${pt.over ? "bad" : ""}">предел навыка ${pt.limit}</span></div>
-  <div class="cols"><div class="card"><h3>Атрибуты</h3>${attrs}</div><div class="card"><h3>Социальные атрибуты</h3>${soc}</div>${skills}
+  <div class="cols"><div class="card"><h3>Атрибуты</h3>${attrs}${sp ? '<p class="small dim legend"><i></i> база формы, пустые точки — до её предела</p>' : ""}</div><div class="card"><h3>Социальные атрибуты</h3>${soc}</div>${skills}
     <div class="card"><h3>Дополнительные навыки</h3>${extra}${open ? '<button class="sm" data-act="addX">+ Навык</button>' : ""}</div>
     <div class="card"><h3>Временные изменения</h3>${Object.entries(R.STAGES).map(([k, l]) => `<div class="stat"><label>${l}</label>${num(s, "st." + k, s.st[k], -5, 5, l)}</div>`).join("")}<button class="sm" data-act="resetSt" ${dis}>Сбросить</button></div></div>`;
 }
@@ -426,8 +426,8 @@ function speciesDialog() {
   searchDlg("Новый покемон", `<select id="ft" aria-label="Тип"><option value="">Все типы</option>${opts(R.TYPES.map((t) => [t, t]))}</select>`, (q) => {
     const t = $("#ft").value;
     return db.pokedex.filter((p) => p.n.toLowerCase().includes(q) && (!t || p.t.includes(t))).slice(0, 60)
-      .map((p) => `<button data-pick="${esc(p.n)}"><img src="${esc(sprite({ k: "p", sp: p.n }))}" alt="" loading="lazy"><span class="grow">${esc(p.n)}</span>${p.t.map(typeTag).join("")}</button>`).join("");
-  }, "Поиск по названию (англ.)");
+      .map((p) => `<button data-pick="${esc(p.n)}"><img src="${esc(sprite({ k: "p", sp: p.n }))}" alt="" loading="lazy"><span class="grow">${esc(p.n)}<br><span class="small dim">HP ${p.hp} · ${Object.values(R.ATTRS).map((l, i) => `${l} ${p.a[i]}/${p.m[i]}`).join(" · ")}</span></span>${p.t.map(typeTag).join("")}</button>`).join("");
+  }, "Вид или форма (англ.)");
   dlg.onpick = async (name) => { const tr = [...state.sheets.values()].filter((x) => x.k === "t" && x.o === state.me.id), own = tr.length === 1 ? tr[0] : null, s = newPokemon(db.species.get(name), state.me, own?.r); if (own) s.tr = own.id; await save(s); setLock(s.id, true); dlg.close(); ui.sheet = s.id; ui.sub = "main"; ui.pick = []; };
 }
 function moveDialog() {
@@ -508,7 +508,7 @@ function keepVitals(s, mh, mw) {
 function evolve(s, name) {
   const old = speciesOf(s), nw = db.species.get(name); if (!nw) return;
   const mh = hpMax(s), mw = R.maxWill(s);
-  Object.keys(R.ATTRS).forEach((k, i) => { s.a[k] = Math.min(nw.m[i], nw.a[i] + Math.max(0, s.a[k] - (old?.a[i] ?? s.a[k]))); });
+  Object.keys(R.ATTRS).forEach((k) => { s.a[k] = Math.min(R.attrLimit(nw, k, s.r), R.attrBase(nw, k) + (old ? Math.max(0, s.a[k] - R.attrBase(old, k)) : 0)); });
   if (s.n === s.sp) s.n = name;
   s.sp = name; if (!nw.ab.includes(s.ab)) s.ab = nw.ab[0] || "";
   keepVitals(s, mh, mw);

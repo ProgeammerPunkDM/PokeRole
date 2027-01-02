@@ -110,6 +110,9 @@ export function attr(s, k) {
   const v = staged(n(k in ATTRS ? s.a[k] : s.s[k]), n(s.st[k]));
   return k === "dex" && s.c.includes("para") ? Math.max(0, v - 2) : v;
 }
+/** База и предел атрибута k: у покемона — от вида и формы, у тренера 1 и 5. Champion может превысить предел на 2. */
+export const attrBase = (species, k) => (species ? species.a[Object.keys(ATTRS).indexOf(k)] : 1);
+export const attrLimit = (species, k, rank) => (species ? species.m[Object.keys(ATTRS).indexOf(k)] : 5) + (rank === RANKS.length - 1 ? 2 : 0);
 export const maxHp = (s, species) => Math.max(1, (species ? species.hp : TRAINER_BASE_HP) + n(s.hi ? s.a.ins : s.a.vit) + n(s.hb) + top(s));
 export const maxWill = (s) => Math.max(1, n(s.a.ins) + 3 + n(s.wb) + top(s));
 export const defense = (s) => staged(n(s.a.vit) + top(s), n(s.st.def));
@@ -137,10 +140,9 @@ export function statusDamage(s) {
 export function points(s, species) {
   const [a, so, sk, lim] = RANK_POINTS[s.r], age = s.k === "t" ? AGES[s.ge] : ["", 0, 0];
   const keys = Object.keys(ATTRS).filter((k) => s.k === "p" || k !== "spe");
-  const base = (k) => (species ? species.a[Object.keys(ATTRS).indexOf(k)] : 1);
   const skills = [...SKILLS.filter((x) => x.k.includes(s.k)).map((x) => s.sk[x.id]), ...s.x.map((x) => x[1])];
   return {
-    attrs: [keys.reduce((t, k) => t + s.a[k] - base(k), 0), a + age[1]],
+    attrs: [keys.reduce((t, k) => t + s.a[k] - attrBase(species, k), 0), a + age[1]],
     social: [Object.values(s.s).reduce((t, v) => t + v - 1, 0), so + age[2]],
     skills: [skills.reduce((t, v) => t + v, 0), sk], limit: lim, over: skills.some((v) => v > lim),
   };
